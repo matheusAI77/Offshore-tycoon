@@ -11,6 +11,7 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
 
 // Types
 interface GameState {
@@ -19,6 +20,8 @@ interface GameState {
   reputation: number;
   totalContracts: number;
   completedContracts: number;
+  totalFleetValue: number;
+  monthlyOperationalCosts: number;
 }
 
 interface Contract {
@@ -38,12 +41,15 @@ interface Contract {
 const EXPO_PUBLIC_BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 
 export default function OffshoreTycoon() {
+  const router = useRouter();
   const [gameState, setGameState] = useState<GameState>({
     playerId: 'player_1',
     money: 50000, // Starting with $50k
     reputation: 10,
     totalContracts: 0,
     completedContracts: 0,
+    totalFleetValue: 0,
+    monthlyOperationalCosts: 0,
   });
 
   const [activeContracts, setActiveContracts] = useState<Contract[]>([]);
@@ -102,6 +108,7 @@ export default function OffshoreTycoon() {
   // Initialize available contracts
   useEffect(() => {
     generateAvailableContracts();
+    loadGameState();
   }, []);
 
   // Update active contracts progress
@@ -127,6 +134,18 @@ export default function OffshoreTycoon() {
 
     return () => clearInterval(interval);
   }, []);
+
+  const loadGameState = async () => {
+    try {
+      const response = await fetch(`${EXPO_PUBLIC_BACKEND_URL}/api/game-state/${gameState.playerId}`);
+      if (response.ok) {
+        const data = await response.json();
+        setGameState(data);
+      }
+    } catch (error) {
+      console.error('Error loading game state:', error);
+    }
+  };
 
   const generateAvailableContracts = () => {
     const shuffled = [...contractTemplates].sort(() => 0.5 - Math.random());
@@ -276,6 +295,24 @@ export default function OffshoreTycoon() {
         </View>
       </View>
 
+      {/* Navigation Tabs */}
+      <View style={styles.navigationContainer}>
+        <TouchableOpacity style={styles.navTab} onPress={() => {}}>
+          <Ionicons name="business" size={20} color="#4CAF50" />
+          <Text style={[styles.navTabText, { color: '#4CAF50' }]}>Operations</Text>
+        </TouchableOpacity>
+        
+        <TouchableOpacity style={styles.navTab} onPress={() => router.push('/fleet')}>
+          <Ionicons name="boat" size={20} color="#A0A6B1" />
+          <Text style={styles.navTabText}>Fleet</Text>
+        </TouchableOpacity>
+        
+        <TouchableOpacity style={styles.navTab} onPress={() => router.push('/crew')}>
+          <Ionicons name="people" size={20} color="#A0A6B1" />
+          <Text style={styles.navTabText}>Crew</Text>
+        </TouchableOpacity>
+      </View>
+
       {/* Stats Dashboard */}
       <View style={styles.statsContainer}>
         <View style={styles.statCard}>
@@ -397,6 +434,33 @@ export default function OffshoreTycoon() {
               </TouchableOpacity>
             </View>
           ))}
+        </View>
+
+        {/* Quick Access Panel */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Management</Text>
+          
+          <View style={styles.quickAccessContainer}>
+            <TouchableOpacity 
+              style={styles.quickAccessCard}
+              onPress={() => router.push('/fleet')}
+            >
+              <Ionicons name="boat" size={32} color="#2196F3" />
+              <Text style={styles.quickAccessTitle}>Fleet Management</Text>
+              <Text style={styles.quickAccessSubtitle}>Vessels & Equipment</Text>
+              <Text style={styles.quickAccessValue}>${gameState.totalFleetValue.toLocaleString()}</Text>
+            </TouchableOpacity>
+            
+            <TouchableOpacity 
+              style={styles.quickAccessCard}
+              onPress={() => router.push('/crew')}
+            >
+              <Ionicons name="people" size={32} color="#FF9800" />
+              <Text style={styles.quickAccessTitle}>Crew Management</Text>
+              <Text style={styles.quickAccessSubtitle}>Offshore Personnel</Text>
+              <Text style={styles.quickAccessValue}>${gameState.monthlyOperationalCosts.toLocaleString()}/mo</Text>
+            </TouchableOpacity>
+          </View>
         </View>
       </ScrollView>
     </SafeAreaView>
