@@ -41,6 +41,78 @@ class GameStateUpdate(BaseModel):
     reputation: int
     totalContracts: int
     completedContracts: int
+    totalFleetValue: int = 0
+    monthlyOperationalCosts: int = 0
+
+# Fleet & Equipment Models
+class Vessel(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    playerId: str
+    name: str
+    type: str  # 'support_vessel', 'dive_support', 'survey_ship', 'rov_vessel'
+    purchasePrice: int
+    currentValue: int
+    dailyOperationalCost: int
+    efficiency: float = 1.0  # 1.0 = 100% efficiency
+    condition: float = 100.0  # 0-100, affects efficiency
+    owned: bool = True  # True = owned, False = rented
+    monthlyRentCost: int = 0  # Only if rented
+    purchaseDate: datetime = Field(default_factory=datetime.utcnow)
+    lastMaintenance: datetime = Field(default_factory=datetime.utcnow)
+
+class Equipment(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    playerId: str
+    name: str
+    type: str  # 'rov', 'diving_system', 'crane', 'pipeline_equipment', 'dp_system'
+    purchasePrice: int
+    currentValue: int
+    dailyOperationalCost: int
+    efficiency: float = 1.0
+    condition: float = 100.0
+    owned: bool = True
+    monthlyRentCost: int = 0
+    purchaseDate: datetime = Field(default_factory=datetime.utcnow)
+    lastMaintenance: datetime = Field(default_factory=datetime.utcnow)
+
+class CrewMember(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    playerId: str
+    name: str
+    position: str  # 'marine_crew', 'galley', 'steward', 'rov_pilot', 'supervisor', 'offshore_manager', 'safety_tech', 'engine_crew', 'deck_crew'
+    skillLevel: int = 50  # 0-100
+    monthlySalary: int
+    efficiency: float = 1.0
+    experience: int = 0  # months of experience
+    hired: bool = True
+    hireDate: datetime = Field(default_factory=datetime.utcnow)
+    lastTraining: Optional[datetime] = None
+
+# Create requests
+class VesselCreate(BaseModel):
+    playerId: str
+    name: str
+    type: str
+    purchasePrice: int
+    dailyOperationalCost: int
+    owned: bool = True
+    monthlyRentCost: int = 0
+
+class EquipmentCreate(BaseModel):
+    playerId: str
+    name: str
+    type: str
+    purchasePrice: int
+    dailyOperationalCost: int
+    owned: bool = True
+    monthlyRentCost: int = 0
+
+class CrewMemberCreate(BaseModel):
+    playerId: str
+    name: str
+    position: str
+    monthlySalary: int
+    skillLevel: int = 50
 
 class Contract(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
