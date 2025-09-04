@@ -360,6 +360,11 @@ async def get_player_stats(player_id: str):
             "isActive": True
         })
         
+        # Get fleet stats
+        vessels_count = await db.vessels.count_documents({"playerId": player_id})
+        equipment_count = await db.equipment.count_documents({"playerId": player_id})
+        crew_count = await db.crew_members.count_documents({"playerId": player_id, "hired": True})
+        
         return {
             "playerId": player_id,
             "currentMoney": game_state["money"] if game_state else 50000,
@@ -367,6 +372,9 @@ async def get_player_stats(player_id: str):
             "totalEarnings": total_earnings,
             "completedContracts": len(completed_contracts),
             "activeContracts": active_contracts_count,
+            "fleetSize": vessels_count,
+            "equipmentCount": equipment_count,
+            "crewCount": crew_count,
             "earningsByType": earnings_by_type,
             "lastPlayed": game_state["lastPlayed"] if game_state else None
         }
@@ -374,6 +382,321 @@ async def get_player_stats(player_id: str):
     except Exception as e:
         logging.error(f"Error retrieving player stats: {e}")
         raise HTTPException(status_code=500, detail="Failed to retrieve player stats")
+
+# Fleet Management Endpoints
+@api_router.post("/vessels", response_model=Vessel)
+async def purchase_vessel(vessel: VesselCreate):
+    """Purchase or rent a vessel"""
+    try:
+        vessel_dict = vessel.dict()
+        vessel_dict['currentValue'] = vessel_dict['purchasePrice']
+        vessel_obj = Vessel(**vessel_dict)
+        
+        await db.vessels.insert_one(vessel_obj.dict())
+        return vessel_obj
+        
+    except Exception as e:
+        logging.error(f"Error purchasing vessel: {e}")
+        raise HTTPException(status_code=500, detail="Failed to purchase vessel")
+
+@api_router.get("/vessels/{player_id}", response_model=List[Vessel])
+async def get_player_vessels(player_id: str):
+    """Get all vessels owned/rented by player"""
+    try:
+        vessels = await db.vessels.find({"playerId": player_id}).to_list(100)
+        return [Vessel(**vessel) for vessel in vessels]
+        
+    except Exception as e:
+        logging.error(f"Error retrieving vessels: {e}")
+        raise HTTPException(status_code=500, detail="Failed to retrieve vessels")
+
+@api_router.post("/equipment", response_model=Equipment)
+async def purchase_equipment(equipment: EquipmentCreate):
+    """Purchase or rent equipment"""
+    try:
+        equipment_dict = equipment.dict()
+        equipment_dict['currentValue'] = equipment_dict['purchasePrice']
+        equipment_obj = Equipment(**equipment_dict)
+        
+        await db.equipment.insert_one(equipment_obj.dict())
+        return equipment_obj
+        
+    except Exception as e:
+        logging.error(f"Error purchasing equipment: {e}")
+        raise HTTPException(status_code=500, detail="Failed to purchase equipment")
+
+@api_router.get("/equipment/{player_id}", response_model=List[Equipment])
+async def get_player_equipment(player_id: str):
+    """Get all equipment owned/rented by player"""
+    try:
+        equipment = await db.equipment.find({"playerId": player_id}).to_list(100)
+        return [Equipment(**item) for item in equipment]
+        
+    except Exception as e:
+        logging.error(f"Error retrieving equipment: {e}")
+        raise HTTPException(status_code=500, detail="Failed to retrieve equipment")
+
+# Crew Management Endpoints
+@api_router.post("/crew", response_model=CrewMember)
+async def hire_crew_member(crew: CrewMemberCreate):
+    """Hire a new crew member"""
+    try:
+        crew_obj = CrewMember(**crew.dict())
+        await db.crew_members.insert_one(crew_obj.dict())
+        return crew_obj
+        
+    except Exception as e:
+        logging.error(f"Error hiring crew member: {e}")
+        raise HTTPException(status_code=500, detail="Failed to hire crew member")
+
+@api_router.get("/crew/{player_id}", response_model=List[CrewMember])
+async def get_player_crew(player_id: str, hired_only: bool = True):
+    """Get all crew members for a player"""
+    try:
+        query = {"playerId": player_id}
+        if hired_only:
+            query["hired"] = True
+            
+        crew_members = await db.crew_members.find(query).to_list(100)
+        return [CrewMember(**member) for member in crew_members]
+        
+    except Exception as e:
+        logging.error(f"Error retrieving crew: {e}")
+        raise HTTPException(status_code=500, detail="Failed to retrieve crew")
+
+@api_router.put("/crew/{crew_id}/train")
+async def train_crew_member(crew_id: str, training_cost: int):
+    """Train a crew member to improve skill level"""
+    try:
+        # Improve skill level by 5-15 points (random)
+        import random
+        skill_improvement = random.randint(5, 15)
+        
+        result = await db.crew_members.update_one(
+            {"id": crew_id},
+            {
+                "$inc": {"skillLevel": skill_improvement, "experience": 1},
+                "$set": {"lastTraining": datetime.utcnow()},
+                "$min": {"skillLevel": 100}  # Cap at 100
+            }
+        )
+        
+        if result.modified_count == 0:
+            raise HTTPException(status_code=404, detail="Crew member not found")
+            
+        crew_member = await db.crew_members.find_one({"id": crew_id})
+        return {"message": f"Training completed. Skill improved by {skill_improvement} points", "newSkillLevel": crew_member["skillLevel"]}
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Error training crew member: {e}")
+        raise HTTPException(status_code=500, detail="Failed to train crew member")
+
+@api_router.delete("/crew/{crew_id}")
+async def fire_crew_member(crew_id: str):
+    """Fire/dismiss a crew member"""
+    try:
+        result = await db.crew_members.update_one(
+            {"id": crew_id},
+            {"$set": {"hired": False}}
+        )
+        
+        if result.modified_count == 0:
+            raise HTTPException(status_code=404, detail="Crew member not found")
+            
+        return {"message": "Crew member dismissed"}
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Error firing crew member: {e}")
+        raise HTTPException(status_code=500, detail="Failed to fire crew member")
+
+# Fleet Templates and Market
+@api_router.get("/market/vessels")
+async def get_vessel_market():
+    """Get available vessels for purchase/rent"""
+    try:
+        vessel_templates = [
+            {
+                "name": "Offshore Support Vessel",
+                "type": "support_vessel",
+                "purchasePrice": 2500000,
+                "monthlyRentCost": 200000,
+                "dailyOperationalCost": 8000,
+                "description": "Multi-purpose support vessel for offshore operations",
+                "capacity": "50 crew, 500 tons cargo"
+            },
+            {
+                "name": "Dive Support Vessel",
+                "type": "dive_support",
+                "purchasePrice": 3200000,
+                "monthlyRentCost": 250000,
+                "dailyOperationalCost": 10000,
+                "description": "Specialized vessel for diving operations with diving bells",
+                "capacity": "30 crew, diving system, ROV support"
+            },
+            {
+                "name": "Survey Ship",
+                "type": "survey_ship",
+                "purchasePrice": 4500000,
+                "monthlyRentCost": 350000,
+                "dailyOperationalCost": 12000,
+                "description": "Advanced geophysical survey vessel with mapping equipment",
+                "capacity": "40 crew, survey equipment, laboratory"
+            },
+            {
+                "name": "ROV Support Vessel",
+                "type": "rov_vessel",
+                "purchasePrice": 3800000,
+                "monthlyRentCost": 300000,
+                "dailyOperationalCost": 11000,
+                "description": "Purpose-built ROV operations vessel",
+                "capacity": "35 crew, multiple ROV systems, workshop"
+            }
+        ]
+        return vessel_templates
+        
+    except Exception as e:
+        logging.error(f"Error retrieving vessel market: {e}")
+        raise HTTPException(status_code=500, detail="Failed to retrieve vessel market")
+
+@api_router.get("/market/equipment")
+async def get_equipment_market():
+    """Get available equipment for purchase/rent"""
+    try:
+        equipment_templates = [
+            {
+                "name": "Work Class ROV",
+                "type": "rov",
+                "purchasePrice": 800000,
+                "monthlyRentCost": 60000,
+                "dailyOperationalCost": 2000,
+                "description": "Heavy-duty ROV for complex subsea operations"
+            },
+            {
+                "name": "Saturation Diving System",
+                "type": "diving_system",
+                "purchasePrice": 1200000,
+                "monthlyRentCost": 90000,
+                "dailyOperationalCost": 3000,
+                "description": "Complete saturation diving system for deep water work"
+            },
+            {
+                "name": "Offshore Crane (100T)",
+                "type": "crane",
+                "purchasePrice": 600000,
+                "monthlyRentCost": 45000,
+                "dailyOperationalCost": 1500,
+                "description": "Heavy lift crane for offshore operations"
+            },
+            {
+                "name": "Pipeline Laying Equipment",
+                "type": "pipeline_equipment",
+                "purchasePrice": 2000000,
+                "monthlyRentCost": 150000,
+                "dailyOperationalCost": 5000,
+                "description": "Complete pipeline installation system"
+            },
+            {
+                "name": "Dynamic Positioning System",
+                "type": "dp_system",
+                "purchasePrice": 500000,
+                "monthlyRentCost": 40000,
+                "dailyOperationalCost": 1000,
+                "description": "Advanced DP system for precise vessel positioning"
+            }
+        ]
+        return equipment_templates
+        
+    except Exception as e:
+        logging.error(f"Error retrieving equipment market: {e}")
+        raise HTTPException(status_code=500, detail="Failed to retrieve equipment market")
+
+@api_router.get("/market/crew")
+async def get_crew_market():
+    """Get available crew positions and their typical salaries"""
+    try:
+        crew_positions = [
+            {
+                "position": "marine_crew",
+                "title": "Marine Crew",
+                "description": "Experienced maritime professionals for vessel operations",
+                "baseSalary": 8000,
+                "skillRange": [40, 80],
+                "requirements": "Maritime certification, offshore experience"
+            },
+            {
+                "position": "galley",
+                "title": "Galley Staff",
+                "description": "Catering and food service for offshore crew",
+                "baseSalary": 6000,
+                "skillRange": [30, 70],
+                "requirements": "Food service certification, offshore catering experience"
+            },
+            {
+                "position": "steward",
+                "title": "Steward",
+                "description": "Housekeeping and accommodation services",
+                "baseSalary": 5500,
+                "skillRange": [25, 65],
+                "requirements": "Hospitality experience, attention to detail"
+            },
+            {
+                "position": "rov_pilot",
+                "title": "ROV Pilot",
+                "description": "Remote operated vehicle pilot and technician",
+                "baseSalary": 12000,
+                "skillRange": [50, 95],
+                "requirements": "ROV certification, subsea operations experience"
+            },
+            {
+                "position": "supervisor",
+                "title": "Operations Supervisor",
+                "description": "Field operations supervisor and project coordination",
+                "baseSalary": 15000,
+                "skillRange": [60, 90],
+                "requirements": "Supervisory experience, offshore operations background"
+            },
+            {
+                "position": "offshore_manager",
+                "title": "Offshore Manager",
+                "description": "Senior offshore installation manager",
+                "baseSalary": 20000,
+                "skillRange": [70, 95],
+                "requirements": "Management experience, offshore leadership background"
+            },
+            {
+                "position": "safety_tech",
+                "title": "Safety Technician",
+                "description": "Health, safety, and environmental compliance",
+                "baseSalary": 10000,
+                "skillRange": [45, 85],
+                "requirements": "Safety certifications, HSEC background"
+            },
+            {
+                "position": "engine_crew",
+                "title": "Engine Room Crew",
+                "description": "Marine engineering and machinery maintenance",
+                "baseSalary": 9000,
+                "skillRange": [40, 80],
+                "requirements": "Marine engineering certification, machinery experience"
+            },
+            {
+                "position": "deck_crew",
+                "title": "Deck Crew",
+                "description": "Deck operations, rigging, and general seamanship",
+                "baseSalary": 7000,
+                "skillRange": [35, 75],
+                "requirements": "Seamanship certification, deck operations experience"
+            }
+        ]
+        return crew_positions
+        
+    except Exception as e:
+        logging.error(f"Error retrieving crew market: {e}")
+        raise HTTPException(status_code=500, detail="Failed to retrieve crew market")
 
 # Include the router in the main app
 app.include_router(api_router)
