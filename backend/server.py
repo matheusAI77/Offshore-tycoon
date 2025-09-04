@@ -31,6 +31,8 @@ class GameState(BaseModel):
     reputation: int = 10
     totalContracts: int = 0
     completedContracts: int = 0
+    totalFleetValue: int = 0
+    monthlyOperationalCosts: int = 0
     lastPlayed: datetime = Field(default_factory=datetime.utcnow)
 
 class GameStateUpdate(BaseModel):
