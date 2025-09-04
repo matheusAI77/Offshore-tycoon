@@ -468,24 +468,32 @@ async def get_player_crew(player_id: str, hired_only: bool = True):
 async def train_crew_member(crew_id: str, training_cost: int):
     """Train a crew member to improve skill level"""
     try:
+        # Get current crew member
+        crew_member = await db.crew_members.find_one({"id": crew_id})
+        if not crew_member:
+            raise HTTPException(status_code=404, detail="Crew member not found")
+        
         # Improve skill level by 5-15 points (random)
         import random
         skill_improvement = random.randint(5, 15)
+        current_skill = crew_member.get("skillLevel", 50)
+        new_skill_level = min(100, current_skill + skill_improvement)  # Cap at 100
         
         result = await db.crew_members.update_one(
             {"id": crew_id},
             {
-                "$inc": {"skillLevel": skill_improvement, "experience": 1},
-                "$set": {"lastTraining": datetime.utcnow()},
-                "$min": {"skillLevel": 100}  # Cap at 100
+                "$set": {
+                    "skillLevel": new_skill_level,
+                    "lastTraining": datetime.utcnow()
+                },
+                "$inc": {"experience": 1}
             }
         )
         
         if result.modified_count == 0:
             raise HTTPException(status_code=404, detail="Crew member not found")
             
-        crew_member = await db.crew_members.find_one({"id": crew_id})
-        return {"message": f"Training completed. Skill improved by {skill_improvement} points", "newSkillLevel": crew_member["skillLevel"]}
+        return {"message": f"Training completed. Skill improved by {skill_improvement} points", "newSkillLevel": new_skill_level}
         
     except HTTPException:
         raise
